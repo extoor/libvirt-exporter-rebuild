@@ -1,0 +1,57 @@
+# Repository checks: secrets in the whole history (gitleaks), shell scripts (shellcheck), the workflows and actions
+# (actionlint), overrides.txt format, the GoReleaser config (goreleaser check), and that the top CHANGELOG entry is
+# the release version of upstream.env (release-tag.sh).
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    name: gitleaks (whole history)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --log-opts=--all --no-banner --redact --verbose
+
+  lint:
+    name: shellcheck, actionlint, overrides, goreleaser, changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: shellcheck -x ./*.sh
+      - name: actionlint
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+      - name: overrides.txt format
+        run: ./apply-overrides.sh --list
+      - name: goreleaser check
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: check
+      - name: CHANGELOG starts with the release version of upstream.env
+        run: |
+          version=$(./release-tag.sh | cut -c2-)
+          top=$(grep -m1 -oE '^## [^ ]+' CHANGELOG.md | cut -c4-)
+          echo "upstream.env: $version, CHANGELOG: $top"
+          test "$top" = "$version"

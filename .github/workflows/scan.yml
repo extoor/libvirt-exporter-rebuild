@@ -1,0 +1,72 @@
+# Daily vulnerability scan of the published binaries (the latest GitHub Release: both archives, checked against
+# SHA256SUMS and their provenance attestation) with trivy: results go to the repository's Security tab (SARIF), and
+# the run fails on any HIGH or CRITICAL finding, so a CVE published after the last build shows up as a red badge even
+# without a push. Also after every release run on main.
+name: release scan
+
+on:
+  schedule:
+    - cron: '53 4 * * *'   # daily 04:53 UTC
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scan
+  cancel-in-progress: true
+
+jobs:
+  trivy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read           # download the release
+      attestations: read       # verify the provenance attestation
+      security-events: write   # upload the SARIF report
+    steps:
+      - name: Latest release, checksums, attestations, unpacked
+        id: rel
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! tag=$(gh release view -R "$REPO" --json tagName -q .tagName 2>/dev/null); then
+            echo "::notice title=no release yet::nothing to scan"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "release $tag"
+          mkdir rel scan
+          gh release download "$tag" -R "$REPO" -D rel --pattern '*.tar.gz' --pattern SHA256SUMS
+          (cd rel && sha256sum -c SHA256SUMS)
+          for a in rel/*.tar.gz; do
+            gh attestation verify "$a" -R "$REPO" >/dev/null
+            d="scan/$(basename "$a" .tar.gz)"
+            mkdir "$d"
+            tar -xzf "$a" -C "$d"
+          done
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: trivy (SARIF for the Security tab)
+        if: steps.rel.outputs.tag != ''
+        run: |
+          docker run --rm -v "$PWD/scan:/scan:ro" -v "$PWD:/out" \
+            aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
+            rootfs --scanners vuln,secret --no-progress --format sarif --output /out/trivy.sarif /scan
+      - if: steps.rel.outputs.tag != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-release
+      - name: trivy (fail on HIGH, CRITICAL)
+        if: steps.rel.outputs.tag != ''
+        run: |
+          docker run --rm -v "$PWD/scan:/scan:ro" \
+            aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
+            rootfs --scanners vuln,secret --no-progress --exit-code 1 --severity HIGH,CRITICAL /scan

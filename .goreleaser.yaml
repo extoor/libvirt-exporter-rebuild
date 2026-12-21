@@ -1,0 +1,58 @@
+# GoReleaser (https://goreleaser.com): prometheus-libvirt-exporter from the upstream sources in ./src
+# (fetch-upstream.sh) with the dependency overrides of overrides.txt (apply-overrides.sh, before.hooks), static
+# binaries for linux/amd64 and linux/arm64 in archives
+# prometheus-libvirt-exporter_<version>_linux_<arch>.tar.gz (binary at the root, LICENSE, README.md) and SHA256SUMS.
+# Build flags and ldflags as upstream's .goreleaser.yml (copy in upstream/) plus -trimpath; no packages, no images.
+# Publishing is not done here (release.disable): .github/workflows/release.yml checks dist/ first (test-dist.sh,
+# govulncheck, trivy), then creates the GitHub Release with these files.
+#
+# Release build: the tag of release-tag.sh at HEAD (the workflow sets it), `goreleaser release --clean`.
+# Test / local build, no tag needed:
+#   ./fetch-upstream.sh
+#   RELEASE_VERSION=$(./release-tag.sh | cut -c2-) goreleaser release --snapshot --clean
+version: 2
+
+project_name: prometheus-libvirt-exporter
+
+before:
+  hooks: [./apply-overrides.sh]
+
+builds:
+  - id: prometheus-libvirt-exporter
+    dir: src
+    main: .
+    binary: prometheus-libvirt-exporter
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath, -tags=netgo]
+    ldflags: [-w -s, "-X main.version={{ .Version }} -X main.commit={{ .Commit }}"]
+    # the commit time on the binary, so a rebuild of the same commit gives the same file
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+# Owner root and the commit time on every file: the archives carry no local user name (reproducible).
+archives:
+  - id: default
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    wrap_in_directory: false
+    builds_info: {owner: root, group: root, mode: 0755, mtime: "{{ .CommitDate }}"}
+    files: [
+      {src: LICENSE, info: &doc {owner: root, group: root, mode: 0644, mtime: "{{ .CommitDate }}"}},
+      {src: README.md, info: *doc},
+    ]
+
+checksum:
+  name_template: SHA256SUMS
+  algorithm: sha256
+
+# the tag-less test build gets the release version, so its file names are the published ones
+snapshot:
+  version_template: "{{ .Env.RELEASE_VERSION }}"
+
+# release notes come from CHANGELOG.md (release.yml), not from the git log
+changelog:
+  disable: true
+
+release:
+  disable: true

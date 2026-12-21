@@ -1,0 +1,32 @@
+# Shared first steps of test.yml and release.yml (after the checkout): the upstream sources of upstream.env in ./src
+# (fetch-upstream.sh), the Go toolchain GO_VERSION of upstream.env (and only that one: GOTOOLCHAIN=local), and the
+# release tag / version of release-tag.sh as outputs.
+name: prepare
+description: Upstream sources in ./src, Go of upstream.env, release tag and version
+outputs:
+  tag:
+    description: release git tag, v<upstream version>-sec[-r<n>]
+    value: ${{ steps.env.outputs.tag }}
+  version:
+    description: release version (the tag without v), in the archive names and --version
+    value: ${{ steps.env.outputs.version }}
+runs:
+  using: composite
+  steps:
+    - name: Upstream sources, release tag
+      id: env
+      shell: bash
+      run: |
+        set -euo pipefail
+        ./fetch-upstream.sh
+        . ./upstream.env
+        tag=$(./release-tag.sh)
+        echo "prometheus-libvirt-exporter $LIBVIRT_EXPORTER_VERSION, go$GO_VERSION, release tag $tag"
+        { echo "tag=$tag"; echo "version=${tag#v}"; echo "go=$GO_VERSION"; } >> "$GITHUB_OUTPUT"
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: ${{ steps.env.outputs.go }}
+        cache: false         # a release is built from nothing cached
+    - name: Only this Go (no toolchain download)
+      shell: bash
+      run: echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"

@@ -1,0 +1,29 @@
+# Reusable test of the release build (called by release.yml): fetch the upstream release of upstream.env, build both
+# binaries and archives with GoReleaser as a snapshot under the release version (no tag needed, nothing published),
+# then the checks of .github/actions/verify: test-dist.sh, govulncheck, trivy (any HIGH or CRITICAL fails).
+name: test
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: prep
+        uses: ./.github/actions/prepare
+      - name: GoReleaser snapshot (linux/amd64, linux/arm64)
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: release --snapshot --clean
+        env:
+          RELEASE_VERSION: ${{ steps.prep.outputs.version }}
+      - uses: ./.github/actions/verify

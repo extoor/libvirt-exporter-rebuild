@@ -1,0 +1,4 @@
+# Dependency overrides applied to the upstream module before the build (apply-overrides.sh): one `module version`
+# per line, `#` starts a comment. Each is the first version that fixes the findings of the upstream release; drop a
+# line once upstream requires that version or newer itself (apply-overrides.sh then says it is not needed).
+golang.org/x/net v0.64.0   # CVE-2026-97044, CVE-2026-97047 (HIGH) in v0.63.0 of prometheus-libvirt-exporter 2.7.0

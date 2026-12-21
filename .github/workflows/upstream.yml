@@ -1,0 +1,46 @@
+# Daily check for news that need a new build (red badge, notice with the steps; the bump is done by hand, because
+# upstream's build config may have changed: fetch-upstream.sh compares it with the copies in upstream/):
+# - a new prometheus-libvirt-exporter release upstream (github.com/inovex/prometheus-libvirt-exporter), newer than
+#   LIBVIRT_EXPORTER_VERSION of upstream.env;
+# - a new Go patch release of the GO_VERSION line (security fixes of the standard library).
+name: upstream
+
+on:
+  schedule:
+    - cron: '7 6 * * *'   # daily 06:07 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Latest upstream release, latest Go patch release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          . ./upstream.env
+          newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$2" ]; }
+          rc=0
+          latest=$(gh release view -R inovex/prometheus-libvirt-exporter --json tagName -q .tagName)
+          latest=${latest#v}
+          echo "built: $LIBVIRT_EXPORTER_VERSION, upstream latest: $latest"
+          if newer "$LIBVIRT_EXPORTER_VERSION" "$latest"; then
+            echo "::error title=new prometheus-libvirt-exporter release::$latest is out (built: $LIBVIRT_EXPORTER_VERSION). Read its notes, set LIBVIRT_EXPORTER_VERSION, LIBVIRT_EXPORTER_COMMIT (git ls-remote --tags https://github.com/inovex/prometheus-libvirt-exporter.git v$latest) and REVISION=1 in upstream.env, run ./fetch-upstream.sh and ./apply-overrides.sh (drop overrides upstream has now), add a CHANGELOG entry, push."
+            rc=1
+          fi
+          go=$(curl -fsS --max-time 30 'https://go.dev/dl/?mode=json' | jq -r '.[].version' |
+            grep -E "^go${GO_VERSION%.*}\.[0-9]+\$" | sed 's/^go//' | sort -V | tail -n 1)
+          echo "built with Go $GO_VERSION, latest of its line: $go"
+          if newer "$GO_VERSION" "$go"; then
+            echo "::error title=new Go patch release::Go $go is out (built with $GO_VERSION). Set GO_VERSION=$go, raise REVISION in upstream.env, add a CHANGELOG entry, push."
+            rc=1
+          fi
+          exit "$rc"

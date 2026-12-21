@@ -1,0 +1,9 @@
+# The GitHub Actions of the workflows and of the local composite actions. Not here: the Go modules of the upstream
+# sources (./src, fetched at build time: overrides.txt), Go itself (GO_VERSION in upstream.env), new upstream
+# releases (both checked daily by .github/workflows/upstream.yml), and the tool images in `docker run` lines.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/*]
+    schedule:
+      interval: weekly

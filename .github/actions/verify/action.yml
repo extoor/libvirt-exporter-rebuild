@@ -1,0 +1,28 @@
+# Shared checks of the GoReleaser output in ./dist (test.yml, and release.yml before anything is published):
+# test-dist.sh (names, archive layout, build info, overrides, --version / --help, TLS + basic auth run of the
+# linux/amd64 binary), govulncheck of the module and of both binaries, trivy over dist/ (any HIGH or CRITICAL fails).
+name: verify
+description: test-dist.sh, govulncheck and trivy (HIGH / CRITICAL gate) of ./dist
+runs:
+  using: composite
+  steps:
+    - name: test-dist.sh
+      shell: bash
+      run: ./test-dist.sh
+    - name: govulncheck (module in ./src, both binaries)
+      shell: bash
+      run: |
+        set -euo pipefail
+        go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+        gv="$(go env GOPATH)/bin/govulncheck"
+        "$gv" -C src ./...
+        for b in dist/*_linux_*/prometheus-libvirt-exporter; do
+          echo "== $b"
+          "$gv" -mode=binary "$b"
+        done
+    - name: trivy rootfs of dist/ (HIGH, CRITICAL, fixed or not)
+      shell: bash
+      run: |
+        docker run --rm -v "$PWD/dist:/dist:ro" \
+          aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 \
+          rootfs --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,secret --no-progress /dist
