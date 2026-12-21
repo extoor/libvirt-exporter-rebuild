@@ -37,10 +37,8 @@ archives:
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     wrap_in_directory: false
     builds_info: {owner: root, group: root, mode: 0755, mtime: "{{ .CommitDate }}"}
-    files: [
-      {src: LICENSE, info: &doc {owner: root, group: root, mode: 0644, mtime: "{{ .CommitDate }}"}},
-      {src: README.md, info: *doc},
-    ]
+    files: [{src: LICENSE, info: &doc {owner: root, group: root, mode: 0644, mtime: "{{ .CommitDate }}"}},
+      {src: README.md, info: *doc}]
 
 checksum:
   name_template: SHA256SUMS
